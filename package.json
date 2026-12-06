@@ -28,6 +28,6 @@
     "@line/bot-sdk": "^11.4.0",
     "aws-cdk-lib": "^2.278.0",
     "constructs": "^10.8.1",
-    "openai": "^7.62.0"
+    "openai": "^7.65.0"
   }
 }
