@@ -43,3 +43,66 @@ LINE bot「くま画伯」の画像生成機能で使っている Gemini モデ�
     3. Worktree で DevContainer を立ち上げ（`devcontainer up`）、コンテナ内で `npm test` と `npx cdk synth` を実行して検証する（検証後は作成したコンテナ・イメージを削除する）。
     4. `docs/plans/<トピック名>/` に `implementation_plan.md` と `walkthrough.md` を記録し、ファイルを個別指定してステージング・コミットする。
     5. Push・PR 作成前に `git status` と `git diff origin/main...` を提示してユーザーの承認を得る。
+
+### 4. ローカルでの実 API 疎通確認（任意）
+モデル更新や API 仕様変更後に実 API での疎通・レスポンス抽出を検証したい場合は、`npm run build` 済みのリポジトリルート（または作業中の worktree）で `GEMINI_API_KEY` を設定して以下を実行します（AWS 認証情報は不要、1 回の実行で 1K 画像 1 枚分の課金が発生します）。
+
+> [!NOTE]
+> - `GEMINI_API_KEY` は普段ローカル環境に設定されていないため（本番は SSM Parameter Store で管理）、エージェント単独で実行しようとしたりキーを探したりせず、下のコマンドを提示してユーザーに API キーを設定・実行してもらい、出力や生成画像を共有してもらう形で**ユーザーと協働して確認する**こと。
+> - 下のスニペットは現行実装に合わせた参考例です。将来の API 仕様の大きな変更に伴ってそのまま維持できなくなった場合はスニペット側を書き換えてよく、このスニペットを維持するために本体実装を捻じ曲げる必要はありません。
+
+```bash
+export GEMINI_API_KEY="ここにAPIキー"
+
+node -e '
+const fs = require("fs");
+const w = require("./lib/line-bot-worker");
+
+(async () => {
+  const body = w.buildGeminiImageRequestBody("海で遊ぶかわいい犬の絵を描いて", {});
+  const res = await fetch(w.GEMINI_INTERACTIONS_ENDPOINT, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": process.env.GEMINI_API_KEY,
+      "Api-Revision": w.GEMINI_INTERACTIONS_API_REVISION,
+    },
+    body: JSON.stringify(body),
+  });
+
+  const text = await res.text();
+  if (!res.ok) {
+    console.error("HTTP Error:", res.status, text);
+    process.exit(1);
+  }
+
+  const json = JSON.parse(text);
+  try {
+    const { data, mimeType } = w.extractGeneratedImage(json);
+    const ext = mimeType === "image/jpeg" ? "jpg" : mimeType === "image/webp" ? "webp" : "png";
+    const out = `/tmp/gemini-image-smoke-test.${ext}`;
+    fs.writeFileSync(out, Buffer.from(data, "base64"));
+    console.log("OK:", { out, mimeType, bytes: Buffer.from(data, "base64").length });
+  } catch (e) {
+    console.error("Extract Error:", e.message);
+    console.error(
+      "Response keys:",
+      Object.keys(json),
+      "steps:",
+      JSON.stringify(
+        json.steps?.map((s) => ({
+          ...s,
+          content: s.content?.map((c) => ({
+            ...c,
+            data: c.data ? `<${c.data.length} chars>` : undefined,
+          })),
+        })),
+        null,
+        2
+      )
+    );
+    process.exit(1);
+  }
+})();
+'
+```
