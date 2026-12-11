@@ -24,3 +24,70 @@
   - `npm test`（`tsc && jest`）: **5 test suites / 16 tests すべて PASS**（`test/gemini-image.test.js` を含む）
   - `npx cdk synth`（ダミー環境変数設定）: 成功（CloudFormation テンプレート生成を確認）
 - 検証完了後、検証に使用した DevContainer コンテナおよびビルドイメージを削除しました。
+
+## 実 API 疎通確認（ローカル・LINE 本番）
+
+### ローカルでの実 API 疎通確認コマンド
+
+`npm run build` 後、リポジトリルート（または作業中の worktree）から `GEMINI_API_KEY` のみを環境変数に設定して実行することで、AWS 認証情報なしで `buildGeminiImageRequestBody` / `extractGeneratedImage` をそのまま通した画像生成を確認できます。
+
+```bash
+export GEMINI_API_KEY="ここにAPIキー"
+
+node -e '
+const fs = require("fs");
+const w = require("./lib/line-bot-worker");
+
+(async () => {
+  const body = w.buildGeminiImageRequestBody("海で遊ぶかわいい犬の絵を描いて", {});
+  const res = await fetch(w.GEMINI_INTERACTIONS_ENDPOINT, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": process.env.GEMINI_API_KEY,
+      "Api-Revision": w.GEMINI_INTERACTIONS_API_REVISION,
+    },
+    body: JSON.stringify(body),
+  });
+
+  const text = await res.text();
+  if (!res.ok) {
+    console.error("HTTP Error:", res.status, text);
+    process.exit(1);
+  }
+
+  const json = JSON.parse(text);
+  try {
+    const { data, mimeType } = w.extractGeneratedImage(json);
+    const ext = mimeType === "image/jpeg" ? "jpg" : mimeType === "image/webp" ? "webp" : "png";
+    const out = `/tmp/nano-banana-3-test.${ext}`;
+    fs.writeFileSync(out, Buffer.from(data, "base64"));
+    console.log("OK:", { out, mimeType, bytes: Buffer.from(data, "base64").length });
+  } catch (e) {
+    console.error("Extract Error:", e.message);
+    console.error(
+      "Response keys:",
+      Object.keys(json),
+      "steps:",
+      JSON.stringify(
+        json.steps?.map((s) => ({
+          ...s,
+          content: s.content?.map((c) => ({
+            ...c,
+            data: c.data ? `<${c.data.length} chars>` : undefined,
+          })),
+        })),
+        null,
+        2
+      )
+    );
+    process.exit(1);
+  }
+})();
+'
+```
+
+### 確認結果
+
+- **ローカル実 API 疎通確認**: `image/jpeg`（836,427 bytes）が `/tmp/nano-banana-3-test.jpg` に生成され、文字・吹き出しなしの自然な描写が目視でも確認できました。
+- **LINE Bot 本番確認**: マージ・デプロイ後、同一プロンプト（`海で遊ぶかわいい犬の絵を描いて`）で LINE 上から正常に画像が返却されることを確認済みです。
