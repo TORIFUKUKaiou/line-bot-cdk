@@ -21,6 +21,7 @@ import {
   buildSummaryInput,
   CREATE_IMAGE_MODEL,
   IMAGE_SIZE,
+  IMAGE_THINKING_LEVEL,
   isLikelyImageRequest,
   MODEL_NAME,
   AI_FALLBACK_MESSAGE,
@@ -220,33 +221,99 @@ export async function summarizeConversationMemory(
   }
 }
 
+export const GEMINI_INTERACTIONS_ENDPOINT =
+  'https://generativelanguage.googleapis.com/v1beta/interactions';
+export const GEMINI_INTERACTIONS_API_REVISION = '2026-05-20';
+
+export interface GeminiInteractionsImageRequest {
+  model: string;
+  input: string;
+  store: false;
+  generation_config: {
+    thinking_level: typeof IMAGE_THINKING_LEVEL;
+  };
+  response_format: {
+    type: 'image';
+    image_size: string;
+  };
+}
+
+export interface GeminiInteractionsContentBlock {
+  type?: string;
+  data?: string;
+  mime_type?: string;
+}
+
+export interface GeminiInteractionsStep {
+  type?: string;
+  content?: GeminiInteractionsContentBlock[];
+}
+
+export interface GeminiInteractionsResponse {
+  steps?: GeminiInteractionsStep[];
+}
+
+/**
+ * Builds the stateless Gemini Interactions API request body for image generation.
+ */
+export function buildGeminiImageRequestBody(
+  text: string,
+  context: ConversationMemoryContext
+): GeminiInteractionsImageRequest {
+  return {
+    model: CREATE_IMAGE_MODEL,
+    input: buildImagePrompt(text, context),
+    store: false,
+    generation_config: {
+      thinking_level: IMAGE_THINKING_LEVEL,
+    },
+    response_format: {
+      type: 'image',
+      image_size: IMAGE_SIZE,
+    },
+  };
+}
+
+/**
+ * Extracts the generated image payload from final model_output steps only.
+ */
+export function extractGeneratedImage(
+  result: GeminiInteractionsResponse
+): { data: string; mimeType: string } {
+  const imageBlock = result.steps
+    ?.filter((step) => step.type === 'model_output')
+    .flatMap((step) => step.content ?? [])
+    .find(
+      (block) =>
+        block.type === 'image' &&
+        typeof block.data === 'string' &&
+        block.data.length > 0
+    );
+
+  if (!imageBlock?.data) {
+    throw new Error('画像生成に失敗しました');
+  }
+
+  return {
+    data: imageBlock.data,
+    mimeType: imageBlock.mime_type ?? 'image/png',
+  };
+}
+
 async function generateImages(
   text: string,
   context: ConversationMemoryContext,
   geminiApiKey: string
 ): Promise<string> {
   try {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${CREATE_IMAGE_MODEL}:generateContent`;
-    const response = await fetch(endpoint, {
+    const response = await fetch(GEMINI_INTERACTIONS_ENDPOINT, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'x-goog-api-key': geminiApiKey,
+        'Api-Revision': GEMINI_INTERACTIONS_API_REVISION,
       },
-      body: JSON.stringify({
-        contents: [
-          {
-            role: 'user',
-            parts: [{ text: buildImagePrompt(text, context) }],
-          },
-        ],
-        generationConfig: {
-          responseModalities: ['Image'],
-          imageConfig: {
-            imageSize: IMAGE_SIZE,
-          },
-        },
-      }),
+      body: JSON.stringify(buildGeminiImageRequestBody(text, context)),
     });
 
     if (!response.ok) {
@@ -254,26 +321,16 @@ async function generateImages(
       throw new Error(`Gemini image generation failed: ${response.status} ${errorText}`);
     }
 
-    const result = (await response.json()) as {
-      candidates?: Array<{
-        content?: {
-          parts?: Array<{ inlineData?: { data?: string; mimeType?: string } }>;
-        };
-      }>;
-    };
-
-    const imagePart = result.candidates
-      ?.flatMap((candidate) => candidate.content?.parts ?? [])
-      .find((part) => part.inlineData?.data);
-
-    const imageData = imagePart?.inlineData?.data;
-    if (!imageData) {
-      throw new Error('画像生成に失敗しました');
-    }
+    const result = (await response.json()) as GeminiInteractionsResponse;
+    const { data: imageData, mimeType: contentType } = extractGeneratedImage(result);
 
     const imageBuffer = Buffer.from(imageData, 'base64');
-    const contentType = imagePart?.inlineData?.mimeType ?? 'image/png';
-    const extension = contentType === 'image/jpeg' ? 'jpg' : 'png';
+    const extension =
+      contentType === 'image/jpeg'
+        ? 'jpg'
+        : contentType === 'image/webp'
+          ? 'webp'
+          : 'png';
     const fileName = `${randomUUID()}.${extension}`;
 
     await s3Client.send(

@@ -10,8 +10,9 @@ import {
 
 export const MODEL_NAME = 'gpt-oss-120b';
 export const SUMMARY_MODEL_NAME = MODEL_NAME;
-export const CREATE_IMAGE_MODEL = 'gemini-3.1-flash-lite-image';
+export const CREATE_IMAGE_MODEL = 'gemini-nano-banana-3';
 export const IMAGE_SIZE = '1K';
+export const IMAGE_THINKING_LEVEL = 'minimal' as const;
 export const AI_FALLBACK_MESSAGE =
   'ちょっと調子が悪いみたい。また少ししてから話しかけてください。';
 
