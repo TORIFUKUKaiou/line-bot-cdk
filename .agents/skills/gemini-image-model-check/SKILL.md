@@ -10,22 +10,23 @@ LINE bot「くま画伯」の画像生成機能で使っている Gemini モデ�
 ## 判断基準（くま画伯の要件）
 
 - 家庭内の少量トラフィック向けのため、**低コスト（1K 解像度 1枚あたりの料金が最安）** と **低レイテンシ（高速応答）** を最優先とする。
-- 2K / 4K などの超高解像度や複雑なマルチターン編集よりも、`1K`（1024×1024 相当）での 1 枚絵生成のコストパフォーマンスを重視する。
+- 2K / 4K / 8K などの超高解像度や複雑なマルチターン編集よりも、`1K` での 1 枚絵生成のコストパフォーマンスを重視する。
+- 1K 画像 1 枚あたりの料金が最安タイである場合は、最新世代のモデルを優先し、`thinking_level: 'minimal'` などの設定で思考トークンとレイテンシを抑えて運用する。
 - **すでに最新・最安・最速のモデルを使っている場合は、何も変更しない（PR も作らない）。**
 
 ## 手順
 
 ### 1. 現在の設定と履歴の確認
-1. `lib/prompts.ts` の `CREATE_IMAGE_MODEL` と `IMAGE_SIZE` を確認する。
-2. `lib/line-bot-worker.ts` の `generateImages` 関数で、エンドポイント（`:generateContent`）やリクエスト形式（`responseModalities: ['Image']`, `imageConfig.imageSize`）を確認する。
+1. `lib/prompts.ts` の `CREATE_IMAGE_MODEL`、`IMAGE_SIZE`、`IMAGE_THINKING_LEVEL` を確認する。
+2. `lib/line-bot-worker.ts` の `generateImages` / `buildGeminiImageRequestBody` / `extractGeneratedImage` で、エンドポイント（`POST /v1beta/interactions`）、`Api-Revision` ヘッダ、リクエスト形式（`store: false`, `response_format.image_size`, `generation_config.thinking_level`）を確認する。
 3. `git log -p -n 5 lib/prompts.ts` で直近のモデル変更履歴を確認する。
 
 ### 2. Gemini API 公開モデルと料金の調査
 `ai.google.dev`（Gemini API 公式ドキュメントの Models / Pricing ページ等）を検索し、現在公開されているネイティブ画像生成モデル（Nano Banana シリーズ等）を調査する。
 
 以下の項目を揃えた比較表を作成する：
-- **モデルID**（例: `gemini-3.1-flash-lite-image`, `gemini-3.1-flash-image`, `gemini-3-pro-image` 等）
-- **位置づけ・特徴**（Lite / Flash 標準 / Pro 上位、プレビューか GA か、廃止予定の有無）
+- **モデルID**（例: `gemini-nano-banana-3`, `gemini-3.1-flash-lite-image`, `gemini-3.1-flash-image`, `gemini-3-pro-image` 等）
+- **位置づけ・特徴**（Lite / Flash 標準 / 最新 / Pro 上位、プレビューか GA か、廃止予定の有無）
 - **テキスト入力料金**（1M tokens あたり）
 - **画像出力トークン単価**（1M tokens あたり）
 - **1K 画像 1 枚あたりの料金目安**（消費トークン数と `$` 換算）
