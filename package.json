@@ -20,7 +20,7 @@
     "typescript": "^7.1.2"
   },
   "dependencies": {
-    "@aws-sdk/client-dynamodb": "^3.1189.0",
+    "@aws-sdk/client-dynamodb": "^3.1194.0",
     "@aws-sdk/client-lambda": "^3.1194.0",
     "@aws-sdk/client-s3": "^3.1194.0",
     "@aws-sdk/client-ssm": "^3.1194.0",
